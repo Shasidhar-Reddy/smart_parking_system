@@ -1,0 +1,149 @@
+`timescale 1ns/1ns
+
+module car_parking_with_id(
+    input clk,
+    input reset_n,
+    input front_sensor,
+    input back_sensor,
+    input [1:0] password_1,
+    input [1:0] password_2,
+    output reg GREEN_LED,
+    output reg RED_LED,
+    output reg [6:0] HEX0,
+    output reg [6:0] HEX1
+);
+
+    //================ STATES ================
+    reg [2:0] current_state, next_state;
+
+    localparam IDLE          = 3'b000,
+               WAIT_PASSWORD = 3'b001,
+               RIGHT_PASS    = 3'b010,
+               WRONG_PASS    = 3'b011;
+
+    //========================================
+    reg [3:0] active_car = 4'd0;
+    reg [7:0] correct_p1, correct_p2;
+    reg [3:0] counter_wait;
+    reg red_latch;   // <--- NEW LATCH
+
+    //========================================
+    // ACTIVE CAR COUNTER
+    //========================================
+    always @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            active_car <= 4'd0;
+        else if (current_state == IDLE && front_sensor)
+            active_car <= active_car + 1;
+    end
+
+    //========================================
+    // PASSWORD ROM
+    //========================================
+    always @(*) begin
+        case ((active_car - 1) & 2'h3)
+            2'd0: begin correct_p1 = 2'b01; correct_p2 = 2'b10; end
+            2'd1: begin correct_p1 = 2'b11; correct_p2 = 2'b00; end
+            2'd2: begin correct_p1 = 2'b10; correct_p2 = 2'b11; end
+            2'd3: begin correct_p1 = 2'b00; correct_p2 = 2'b01; end
+        endcase
+    end
+
+    //========================================
+    // STATE REGISTER
+    //========================================
+    always @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            current_state <= IDLE;
+        else
+            current_state <= next_state;
+    end
+
+    //========================================
+    // NEXT STATE LOGIC
+    //========================================
+    always @(*) begin
+        next_state = current_state;
+
+        case (current_state)
+
+            IDLE: begin
+                if (front_sensor)
+                    next_state = WAIT_PASSWORD;
+            end
+
+            WAIT_PASSWORD: begin
+                if (counter_wait < 4)
+                    next_state = WAIT_PASSWORD;
+                else if ((password_1 == correct_p1) &&
+                         (password_2 == correct_p2))
+                    next_state = RIGHT_PASS;
+                else
+                    next_state = WRONG_PASS;
+            end
+
+            RIGHT_PASS: begin
+                if (back_sensor)
+                    next_state = IDLE;
+            end
+
+            WRONG_PASS: begin
+                next_state = IDLE;
+            end
+
+        endcase
+    end
+
+    //========================================
+    // WAIT COUNTER
+    //========================================
+    always @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            counter_wait <= 0;
+        else if (current_state == WAIT_PASSWORD)
+            counter_wait <= counter_wait + 1;
+        else
+            counter_wait <= 0;
+    end
+
+    //========================================
+    // RED LED LATCH LOGIC (FINAL FIX)
+    //========================================
+    always @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            red_latch <= 0;
+
+        else begin
+            // Turn ON red latch when car exits after correct pass
+            if (current_state == RIGHT_PASS &&
+                next_state == IDLE &&
+                back_sensor)
+                red_latch <= 1;
+
+            // Clear latch ONLY when next car enters correct password
+            if (current_state == WAIT_PASSWORD &&
+                (password_1 == correct_p1) &&
+                (password_2 == correct_p2))
+                red_latch <= 0;
+        end
+    end
+
+    //========================================
+    // OUTPUT LOGIC
+    //========================================
+    always @(*) begin
+        GREEN_LED = 0;
+        RED_LED   = red_latch;  // Updated
+
+        if (current_state == RIGHT_PASS)
+            GREEN_LED = 1;
+
+        case ((active_car - 1) & 2'h3)
+            0: begin HEX1=7'b0000110; HEX0=7'b1000000; end  // 10
+            1: begin HEX1=7'b0000110; HEX0=7'b0010010; end  // 40
+            2: begin HEX1=7'b1000000; HEX0=7'b0000110; end  // 21
+            3: begin HEX1=7'b0010010; HEX0=7'b1000000; end  // 01
+        endcase
+    end
+
+endmodule
