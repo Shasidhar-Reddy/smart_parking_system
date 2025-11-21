@@ -1,0 +1,74 @@
+`timescale 1ns/1ns
+
+module tb_car_parking_with_id;
+
+    reg clk, reset_n;
+    reg front_sensor, back_sensor;
+    reg [1:0] password_1, password_2;
+
+    wire GREEN_LED, RED_LED;
+    wire [6:0] HEX0, HEX1;
+
+    car_parking_with_id dut(
+        .clk(clk), .reset_n(reset_n),
+        .front_sensor(front_sensor),
+        .back_sensor(back_sensor),
+        .password_1(password_1),
+        .password_2(password_2),
+        .GREEN_LED(GREEN_LED),
+        .RED_LED(RED_LED),
+        .HEX0(HEX0), .HEX1(HEX1)
+    );
+
+    // Clock generation
+    initial begin
+        clk = 0;
+        forever #5 clk = ~clk;
+    end
+
+    task enter_password(input [1:0] p1, input [1:0] p2);
+    begin
+        password_1 = p1;
+        password_2 = p2;
+        #60;
+        password_1 = 0;
+        password_2 = 0;
+    end
+    endtask
+
+    initial begin
+        $dumpfile("car.vcd");
+        $dumpvars(0, tb_car_parking_with_id);
+
+        reset_n = 0;
+        front_sensor = 0;
+        back_sensor = 0;
+        password_1 = 0;
+        password_2 = 0;
+
+        #20 reset_n = 1;
+
+        // Car 1 (correct)
+        #20 front_sensor = 1; #20 front_sensor = 0;
+        enter_password(2'b01, 2'b10);
+        #40 back_sensor = 1; #20 back_sensor = 0;
+
+        // Car 2
+        #40 front_sensor = 1; #20 front_sensor = 0;
+        enter_password(2'b11, 2'b00);
+        #40 back_sensor = 1; #20 back_sensor = 0;
+
+        // Car 3
+        #40 front_sensor = 1; #20 front_sensor = 0;
+        enter_password(2'b10, 2'b11);
+        #40 back_sensor = 1; #20 back_sensor = 0;
+
+        // Car 4
+        #40 front_sensor = 1; #20 front_sensor = 0;
+        enter_password(2'b00, 2'b01);
+        #40 back_sensor = 1; #20 back_sensor = 0;
+
+        #200 $finish;
+    end
+
+endmodule
